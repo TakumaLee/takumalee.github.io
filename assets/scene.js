@@ -89,7 +89,25 @@ export function createScene(T, canvas, context) {
   for (let i = 0; i < 544; i += 6) ctx.fillRect(0, i, 768, 2);
   const texture = new T.CanvasTexture(display);
   texture.colorSpace = T.SRGBColorSpace;
-  add(new T.PlaneGeometry(2.57, 1.82), new T.MeshBasicMaterial({ map: texture, alphaTest: .5 }), 0, .28, 1.786);
+  const screen = add(new T.PlaneGeometry(2.57, 1.82), new T.MeshBasicMaterial({ map: texture, alphaTest: .5 }), 0, .28, 1.786);
+  let preview;
+
+  function screenImage(image) {
+    if (!image?.naturalWidth) return texture;
+    if (preview) return preview;
+    const panel = display.cloneNode();
+    const pen = panel.getContext('2d');
+    pen.beginPath();
+    pen.roundRect(0, 0, 768, 544, 72);
+    pen.clip();
+    const width = 544 * image.naturalWidth / image.naturalHeight;
+    pen.drawImage(image, (768 - width) * .75, 0, width, 544);
+    pen.fillStyle = '#040a1950';
+    for (let i = 0; i < 544; i += 6) pen.fillRect(0, i, 768, 2);
+    preview = new T.CanvasTexture(panel);
+    preview.colorSpace = T.SRGBColorSpace;
+    return preview;
+  }
 
   box(1.29, .118, .11, .05, seam, .57, -1.14, 1.619);
   box(1.23, .078, .08, .038, edge, .57, -1.13, 1.641);
@@ -112,10 +130,17 @@ export function createScene(T, canvas, context) {
   add(new T.SphereGeometry(.13, 24, 16), dark, -2.94, -1.67, .55, satellites);
 
   return {
-    draw(x, y, scroll, width = canvas.width) {
+    draw(x, y, scroll, width = canvas.width, image, approach = 0) {
       if (canvas.width !== width) renderer.setSize(width, Math.round(width * .8), false);
-      body.rotation.set(.22 + .14 * y, -.46 + .24 * x, .105 - .06 * x + .08 * scroll, 'YXZ');
-      body.position.y = .18 + .28 * scroll;
+      screen.material.map = screenImage(image);
+      // Straighten the tilted display before the camera reaches its glass.
+      const tilt = 1 - Math.min(1, approach * 1.55);
+      body.rotation.set((.22 + .14 * y) * tilt, (-.46 + .24 * x) * tilt,
+        (.105 - .06 * x + .08 * scroll) * tilt, 'YXZ');
+      body.position.y = (.46 + .28 * scroll) * tilt - .28;
+      camera.position.z = 11.6 - 7.2 * approach * approach;
+      satellites.scale.setScalar(Math.max(0, 1 - 3 * approach));
+      satellites.rotation.z = approach * .7;
       satellites.position.set(.19 * x, -.17 * y + .64 * scroll, 0);
       cube.rotation.set(.47 + y, .55 + x, .25);
       ring.rotation.y = .48 + x;
@@ -123,10 +148,11 @@ export function createScene(T, canvas, context) {
       renderer.render(scene, camera);
     },
     dispose() {
+      texture.dispose();
+      preview?.dispose();
       scene.traverse(mesh => {
         if (!mesh.isMesh) return;
         mesh.geometry.dispose();
-        mesh.material.map?.dispose();
         mesh.material.dispose();
       });
       renderer.dispose();
